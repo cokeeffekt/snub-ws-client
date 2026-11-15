@@ -1,6 +1,6 @@
 {
   "name": "snub-ws-client",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "Websocket client for snub-ws",
   "main": "dist/snub-ws-client.cjs.js",
   "module": "dist/snub-ws-client.esm.js",

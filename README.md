@@ -51,9 +51,9 @@ By default `SnubWsClient` runs inside a **SharedWorker**, meaning **all tabs fro
 Consequences to be aware of:
 
 - Every open tab receives every inbound message. Your `onmessage` handler fires in all tabs.
-- `onopen` and `onclose` fire in all tabs when the shared socket opens or closes.
+- `onopen` fires in all tabs when the shared socket authenticates, and `onclose` in all tabs when it drops. A socket the worker closes **in order to replace it** (a `connect()` with new auth, or a `reconnect()`) does not fire `onclose` — the tabs hear about the replacement from the `onopen` that follows, or from the new socket's own `onclose` if it fails. Before 5.0.1 that close was reported, and a client whose `onclose` handler reconnects — as any resilient one does — turned two tabs with differing auth into a reconnect loop: each tab read the other's auth change as a crash and reconnected with its own.
 - `connect()` is idempotent. Calling it with the **same** auth while a socket is already live does not touch that socket — the calling tab just gets its `onopen` back. So a remount, a route change, or a second tab booting cannot drop the connection the other tabs are using.
-- Calling `connect()` with **different** auth does close the shared socket and open a new one. Every tab sees `onclose` then `onopen`. Use `reconnect()` if you want that reset without changing auth.
+- Calling `connect()` with **different** auth does close the shared socket and open a new one. Every tab sees `onopen` again (and no `onclose` for the socket that was replaced). Use `reconnect()` if you want that reset without changing auth.
 
 If you need per-tab isolation use `workerType: 'WEB_WORKER'` — each tab gets its own socket.
 
@@ -120,7 +120,7 @@ client.connect({ username: 'alice', password: 'secret' });
 
 If called before the worker is ready it is queued and replayed automatically.
 
-Idempotent: with a socket already live and the same `auth`, this is a no-op and `onopen` fires again for the calling tab only. Safe to call on every mount. A different `auth` reopens the socket — on a SharedWorker that affects every tab.
+Idempotent: with a socket already live and the same `auth`, this is a no-op and `onopen` fires again for the calling tab only. Safe to call on every mount. A different `auth` reopens the socket — on a SharedWorker every tab gets a fresh `onopen`, with no `onclose` for the socket that was replaced.
 
 ---
 
@@ -132,7 +132,7 @@ Closes any live socket and opens a fresh one, even when `auth` has not changed. 
 client.reconnect(); // force a new socket with the same auth
 ```
 
-On a SharedWorker every tab sees `onclose` then `onopen`.
+On a SharedWorker every tab sees `onopen` again. The replaced socket's close is not reported, so a handler that reconnects on `onclose` does not fight the reset.
 
 ---
 

@@ -53,7 +53,8 @@ export default class SnubWsClient {
    * Idempotent: if a socket is already live and `auth` is unchanged this is a
    * no-op and onopen fires again for the calling tab only, so a remount or a
    * route change cannot drop the socket other tabs are sharing. A *different*
-   * `auth` does reset the shared socket. Use `reconnect()` to force one.
+   * `auth` does reset the shared socket: every tab gets onopen again, and no
+   * onclose for the socket that was replaced. Use `reconnect()` to force one.
    */
   connect(auth?: unknown): void;
 
@@ -61,8 +62,8 @@ export default class SnubWsClient {
    * Closes any live socket and opens a fresh one, even when `auth` is
    * unchanged. Omit `auth` to reuse the credentials already in play.
    *
-   * On a SharedWorker this affects every tab — they all see onclose then
-   * onopen.
+   * On a SharedWorker this affects every tab — they all see onopen again.
+   * The replaced socket's close is not reported as onclose.
    */
   reconnect(auth?: unknown): void;
 

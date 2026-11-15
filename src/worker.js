@@ -14,6 +14,9 @@ const worker = (function (root) {
   // same moment both await the same closing socket, and the slower one orphans
   // the other's socket — still open, still receiving, no longer referenced.
   let connectQueue = Promise.resolve();
+  // Sockets this worker is closing in order to replace them. Their close is
+  // the worker's own doing and is not broadcast as a disconnect.
+  const superseded = new WeakSet();
 
   let postToMain = () => {};
   let config = {};
@@ -145,6 +148,17 @@ const worker = (function (root) {
       // addEventListener rather than onclose: onclose is what reports the
       // disconnect to every tab, and clobbering it made resets invisible.
       const closing = currentSocket;
+      // The worker is replacing this socket itself, so its close is not a
+      // disconnect and must not be reported as one: every tab hears about the
+      // replacement from the `_internal:socket-connect` that follows (or from
+      // the new socket's own close/error if it fails). Reporting it was a
+      // reconnect storm — a tab whose onclose handler reconnects, as any
+      // resilient client's does, read a sibling tab's auth change as a crash
+      // and reconnected with ITS auth, which replaced the socket again and
+      // closed it on the sibling, which reconnected… Two tabs whose auth
+      // differed in one field swapped the socket back and forth for as long as
+      // both stayed open, at the full round-trip rate.
+      superseded.add(closing);
       await new Promise((resolve) => {
         if (closing.readyState === 3) return resolve(); // already CLOSED
         closing.addEventListener('close', resolve, { once: true });
@@ -190,10 +204,15 @@ const worker = (function (root) {
     };
     socket.onclose = (event) => {
       // https://github.com/Luka967/websocket-close-codes
-      postMessage(['_internal:socket-disconnected', {
-        code: event.code,
-        reason: event.reason,
-      }]);
+      // A socket this worker closed in order to replace it is not a
+      // disconnect — see openSocket.
+      if (!superseded.has(socket)) {
+        postMessage(['_internal:socket-disconnected', {
+          code: event.code,
+          reason: event.reason,
+        }]);
+      }
+      superseded.delete(socket);
       // Identity-guarded: a socket that has already been replaced must not
       // clear the state belonging to the one that replaced it.
       if (currentSocket === socket) {
